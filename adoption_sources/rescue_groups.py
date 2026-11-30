@@ -73,32 +73,6 @@ def _session_with_retries() -> requests.Session:
     return session
 
 
-def _build_species_filters(species: Sequence[str]) -> tuple[list[dict], str]:
-    """Build search filters and filterProcessing for an OR species search.
-
-    Filters use the title-cased ``species.singular`` criteria from the
-    documented RescueGroups multi-species search example. #124 was silently
-    rejected by the live API (zero results), so any change here must be
-    re-verified against the real API (tests/test_rescue_groups_live.py).
-
-    The API's documented operations are ``equal``/``notequal``/``contains``/
-    etc. -- there is no ``equals``, and an unrecognized operation is silently
-    ignored, which is why #124 returned zero results.
-    """
-    if not species:
-        raise ValueError("At least one species is required")
-    filters = [
-        {
-            "fieldName": "species.singular",
-            "operation": "equal",
-            "criteria": FILTER_SPECIES_SINGULAR[plural],
-        }
-        for plural in species
-    ]
-    filter_processing = " OR ".join(str(index) for index in range(1, len(filters) + 1))
-    return filters, filter_processing
-
-
 class SourceRescueGroups(PetSource):
     """
     Fetches adoptable pets from RescueGroups.org API.
@@ -106,7 +80,60 @@ class SourceRescueGroups(PetSource):
     Requires CUTEPETSBOSTON_RESCUEGROUPS_API_KEY environment variable or api_key constructor arg.
     """
 
-    BASE_URL = "https://api.rescuegroups.org/v5/public/animals/search"
+    BASE_URL = "https://api.rescuegroups.org/v5/public/animals"
+
+    def _build_request_payload(self, species: tuple[str, ...]) -> dict:
+        """Build the request payload for fetching animals with explicit filters.
+
+        Returns:
+            dict with 'data' key containing:
+                - filters: list of filter objects (species OR logic + statuses.name AND pictureCount)
+                - filterProcessing: "1 AND 2" to enforce both species and picture filters together
+                - filterRadius: postal code radius
+        """
+        if not species:
+            raise ValueError("At least one species is required")
+
+        # Build species filters using documented format (case-sensitive, title-cased)
+        species_filters = [
+            {
+                "fieldName": "species.singular",
+                "operation": "equal",
+                "criteria": FILTER_SPECIES_SINGULAR[s],
+            }
+            for s in species
+        ]
+
+        # Build the OR-based species filter processing
+        if len(species_filters) == 1:
+            species_filter_processing = "3"
+        else:
+            species_filter_processing = " OR ".join(str(i + 2) for i in range(1, len(species_filters) + 1))
+
+        payload = {
+            "data": {
+                "filters": [
+                    {
+                        "fieldName": "statuses.name",
+                        "operation": "equals",
+                        "criteria": "Available",
+                    },
+                    {
+                        "fieldName": "animals.pictureCount",
+                        "operation": "greaterthanorequal",
+                        "criteria": 1,
+                    },
+                    *species_filters,
+                ],
+                "filterProcessing": f"1 AND 2 AND ({species_filter_processing})",
+                "filterRadius": {
+                    "postalcode": self.postal_code,
+                    "miles": self.radius_miles,
+                },
+            }
+        }
+        logger.debug("Built request payload: %s", pprint.pformat(payload))
+        return payload
 
     def __init__(
         self,
@@ -144,30 +171,13 @@ class SourceRescueGroups(PetSource):
                 "RescueGroups API key not configured. Set CUTEPETSBOSTON_RESCUEGROUPS_API_KEY environment variable."
             )
 
-        url = (
-            f"{self.BASE_URL}/available/haspic"
-            f"?include=orgs,breeds,locations,species,pictures"
-            f"&sort=random"
-            f"&limit={self.limit}"
-        )
+        url = f"{self.BASE_URL}?include=orgs,breeds,locations,species,pictures&sort=random&limit={self.limit}"
         headers = {
             "Content-Type": "application/vnd.api+json",
             "Authorization": self._api_key,
         }
-        species_filters, filter_processing = _build_species_filters(self.species)
-        # filterRadius is the documented POST-body key for radius searches.
-        # See _build_species_filters for why body-shape changes need a live
-        # API check.
-        payload = {
-            "data": {
-                "filters": species_filters,
-                "filterProcessing": filter_processing,
-                "filterRadius": {
-                    "miles": self.radius_miles,
-                    "postalcode": self.postal_code,
-                },
-            }
-        }
+
+        payload = self._build_request_payload(self.species)
 
         logger.info(
             f"Fetching {', '.join(self.species)} from RescueGroups "
@@ -175,6 +185,7 @@ class SourceRescueGroups(PetSource):
         )
 
         session = _session_with_retries()
+        logger.debug("Sending POST request to %s with payload: %s", url, pprint.pformat(payload))
         response = session.post(url, json=payload, headers=headers, timeout=30)
         response.raise_for_status()
 
