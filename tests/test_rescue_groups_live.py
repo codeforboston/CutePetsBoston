@@ -34,6 +34,7 @@ def test_live_multi_species_search_returns_usable_pets():
     for pet in pets:
         assert pet.name
         assert pet.pet_id
+        assert pet.image_urls
 
     # The bot can only post pets with an image and a link; if parsing lost
     # these for every record the run would fail even with a 200 response.
