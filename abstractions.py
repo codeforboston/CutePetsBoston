@@ -23,6 +23,11 @@ class AdoptablePet:
     description: str = ""
     adoption_url: str | None = None
     image_urls: list[str] = field(default_factory=list)
+    picture_count: int = 0
+    videos: list[str] = field(default_factory=list)
+    video_count: int = 0
+    video_urls: list[str] = field(default_factory=list)
+    video_url_count: int = 0
     age_string: str | None = None
     sex: str | None = None
     size_group: str | None = None
@@ -31,6 +36,8 @@ class AdoptablePet:
 
     def __post_init__(self) -> None:
         self.image_urls = select_image_urls(self.image_urls)
+        self.videos = select_video_urls(self.videos)
+        self.video_urls = select_video_urls(self.video_urls)
 
 
 class PetProvider(Protocol):
@@ -80,6 +87,8 @@ class Post:
 
     text: str
     image_urls: list[str] = field(default_factory=list)
+    videos: list[str] = field(default_factory=list)
+    video_urls: list[str] = field(default_factory=list)
     link: str | None = None
     alt_text: str | None = None  # For image accessibility
     tags: list[str] = field(default_factory=list)
@@ -89,13 +98,29 @@ class Post:
         """Return up to four distinct photo URLs in their original order."""
         return select_image_urls(self.image_urls)
 
+    @cached_property
+    def selected_videos(self) -> list[str]:
+        """Return up to two distinct video URLs in their original order."""
+        return select_video_urls(self.videos)
+
+    @cached_property
+    def selected_video_urls(self) -> list[str]:
+        """Return up to two distinct video URLs in their original order."""
+        return select_video_urls(self.video_urls)
+
 
 MAX_POST_IMAGES = 4
+MAX_POST_VIDEOS = 2
 
 
 def select_image_urls(image_urls: list[str]) -> list[str]:
     """Return up to four distinct photo URLs in their original order."""
     return list(dict.fromkeys(url for url in image_urls if url))[:MAX_POST_IMAGES]
+
+
+def select_video_urls(video_urls: list[str]) -> list[str]:
+    """Return up to two distinct video URLs in their original order."""
+    return list(dict.fromkeys(url for url in video_urls if url))[:MAX_POST_VIDEOS]
 
 
 @dataclass
@@ -172,6 +197,8 @@ class SocialPoster(PostPublisher, ABC):
         return Post(
             text=text,
             image_urls=pet.image_urls,
+            videos=pet.videos,
+            video_urls=pet.video_urls,
             link=pet.adoption_url,
             alt_text=f"Photo of {pet.name}, a {pet.breed} {pet.species} available for adoption",
             tags=[
