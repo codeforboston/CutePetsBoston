@@ -349,7 +349,7 @@ class SourceRescueGroups(PetSource):
         result = fix_and_explain(text)
         repaired = result.text
         if repaired != text:
-            logger.debug(
+            logger.info(
                 "Fixed RescueGroups %s for %s %s: ftfy_result=%r",
                 field,
                 entity_type,
