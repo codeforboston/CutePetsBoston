@@ -21,101 +21,25 @@ concurrency:
 jobs:
   # Posts a pet to our prod accounts.
   run-cute-pets:
-    runs-on: ubuntu-latest
     permissions:
       # Read-only token on purpose:
       # It must not be able to write to the repo.
       actions: read # gh run list, to find the previous database artifact
       contents: read
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v6
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version-file: ".python-version"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v9.0.0
-        with:
-          enable-cache: true
-
-      - name: Install dependencies
-        run: uv sync --locked --no-dev
-
-      - name: Get Previous Run ID
-        continue-on-error: true 
-        id: get_id
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Fetches the ID of this branch's last completed run for the current workflow
-          PREVIOUS_RUN_ID=$(gh run list \
-          --branch "${{ github.ref_name }}" \
-          --workflow "${{ github.workflow }}" \
-          --status success \
-          --limit 1 \
-          --json databaseId \
-          --jq '.[0].databaseId')
-          echo "previous_run_id=$PREVIOUS_RUN_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Download previous database artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: database.json
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ steps.get_id.outputs.previous_run_id }}
-        continue-on-error: true 
-
-      - name: Call RescueGroups API
-        env:
-          CUTEPETSBOSTON_RESCUEGROUPS_API_KEY: ${{ secrets.CUTEPETSBOSTON_RESCUEGROUPS_API_KEY }}
-          INSTAGRAM_BUSINESS_ACCOUNT_ID: ${{ secrets.INSTAGRAM_BUSINESS_ACCOUNT_ID }}
-          INSTAGRAM_PAGE_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_PAGE_ACCESS_TOKEN }}
-          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
-          BLUESKY_PASSWORD: ${{ secrets.BLUESKY_PASSWORD }}
-          MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          APP_ENV: prod
-          CITY_NAME: ${{ vars.CITY_NAME }}
-          CITY_STATE: ${{ vars.CITY_STATE }}
-          POSTAL_CODE: ${{ vars.POSTAL_CODE }}
-          REDIRECTS_ENABLED: true
-        run: uv run --locked --no-dev python ./main.py
-
-      - name: Upload database artifact
-        uses: actions/upload-artifact@v7
-        with:
-          path: database.json
-          retention-days: 14
-          archive: false
-
-      - name: Upload analytics page artifact
-        if: ${{ !cancelled() && hashFiles('dashboard.html') != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          path: dashboard.html
-          retention-days: 14
-          archive: false
-
-      - name: Upload redirect mapping
-        # Handed to publish-redirects, which merges it into the authoritative
-        # copy on gh-pages. Absent when nothing was minted, which that job
-        # treats as a no-op.
-        if: ${{ !cancelled() && hashFiles('redirects.json') != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          path: redirects.json
-          retention-days: 14
-          archive: false
-
-      - name: Upload API Log artifact
-        if: '!cancelled()' #This ensures this step runs even if the previous steps failed only if manually cancelled it doesnt run
-        uses: actions/upload-artifact@v7
-        with:
-          path: cutepets.log
-          retention-days: 90
-          archive: false
+    uses: ./.github/workflows/shared.yml
+    with:
+      app_env: prod
+      redirects_enabled: true
+      upload_dashboard: true
+      upload_redirects: true
+    secrets:
+      CUTEPETSBOSTON_RESCUEGROUPS_API_KEY: ${{ secrets.CUTEPETSBOSTON_RESCUEGROUPS_API_KEY }}
+      INSTAGRAM_BUSINESS_ACCOUNT_ID: ${{ secrets.INSTAGRAM_BUSINESS_ACCOUNT_ID }}
+      INSTAGRAM_PAGE_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_PAGE_ACCESS_TOKEN }}
+      BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+      BLUESKY_PASSWORD: ${{ secrets.BLUESKY_PASSWORD }}
+      MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   # Separate job so the elevated token never coexists with the posting steps.
   # Shares the pages-publish concurrency group with deploy-pages.yml, so the

@@ -1,0 +1,173 @@
+name: Shared
+
+# Reusable workflow shared by dev.yml, staging.yml and prod.yml.
+# Installs the app, restores the previous run's database.json, runs main.py,
+# and uploads the resulting artifacts. Anything that differs per environment
+# is an input or a secret, so each caller only has to say what makes it unique.
+
+on:
+  workflow_call:
+    inputs:
+      app_env:
+        description: 'Value for APP_ENV (dev, staging, prod).'
+        type: string
+        required: true
+      checkout_ref:
+        description: 'Branch/ref to check out. Empty = the ref that triggered the run.'
+        type: string
+        required: false
+        default: ''
+      debug_sources:
+        description: 'Pass --debugsources (mock data instead of the live RescueGroups API).'
+        type: boolean
+        required: false
+        default: false
+      debug_posters:
+        description: 'Pass --debugposters (skip posting to real social accounts).'
+        type: boolean
+        required: false
+        default: false
+      redirects_enabled:
+        description: 'Value for REDIRECTS_ENABLED. Only prod mints redirects.'
+        type: boolean
+        required: false
+        default: false
+      upload_dashboard:
+        description: 'Upload dashboard.html as an artifact (for publish-pages).'
+        type: boolean
+        required: false
+        default: false
+      upload_redirects:
+        description: 'Upload redirects.json as an artifact (for publish-pages).'
+        type: boolean
+        required: false
+        default: false
+      database_retention_days:
+        description: 'Retention for the database.json artifact.'
+        type: number
+        required: false
+        default: 14
+      log_retention_days:
+        description: 'Retention for the cutepets.log artifact.'
+        type: number
+        required: false
+        default: 90
+    secrets:
+      # Callers map their own secrets onto these names, e.g. staging passes
+      # INSTAGRAM_TEST_BUSINESS_ACCOUNT_ID as INSTAGRAM_BUSINESS_ACCOUNT_ID.
+      CUTEPETSBOSTON_RESCUEGROUPS_API_KEY:
+        required: true
+      INSTAGRAM_BUSINESS_ACCOUNT_ID:
+        required: false
+      INSTAGRAM_PAGE_ACCESS_TOKEN:
+        required: false
+      BLUESKY_HANDLE:
+        required: false
+      BLUESKY_PASSWORD:
+        required: false
+      MASTODON_TOKEN:
+        required: false
+      SLACK_WEBHOOK_URL:
+        required: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.checkout_ref }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version-file: ".python-version"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v9.0.0
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      - name: Get Previous Run ID
+        continue-on-error: true
+        id: get_id
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Fetches the ID of this branch's last completed run for the CALLING workflow
+          PREVIOUS_RUN_ID=$(gh run list \
+          --branch "${{ github.ref_name }}" \
+          --workflow "${{ github.workflow }}" \
+          --status success \
+          --limit 1 \
+          --json databaseId \
+          --jq '.[0].databaseId')
+          echo "previous_run_id=$PREVIOUS_RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download previous database artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: database.json
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.get_id.outputs.previous_run_id }}
+        continue-on-error: true
+
+      - name: Call RescueGroups API
+        env:
+          CUTEPETSBOSTON_RESCUEGROUPS_API_KEY: ${{ secrets.CUTEPETSBOSTON_RESCUEGROUPS_API_KEY }}
+          INSTAGRAM_BUSINESS_ACCOUNT_ID: ${{ secrets.INSTAGRAM_BUSINESS_ACCOUNT_ID }}
+          INSTAGRAM_PAGE_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_PAGE_ACCESS_TOKEN }}
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_PASSWORD: ${{ secrets.BLUESKY_PASSWORD }}
+          MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          APP_ENV: ${{ inputs.app_env }}
+          CITY_NAME: ${{ vars.CITY_NAME }}
+          CITY_STATE: ${{ vars.CITY_STATE }}
+          POSTAL_CODE: ${{ vars.POSTAL_CODE }}
+          REDIRECTS_ENABLED: ${{ inputs.redirects_enabled }}
+          DEBUG_SOURCES: ${{ inputs.debug_sources }}
+          DEBUG_POSTERS: ${{ inputs.debug_posters }}
+        run: |
+          FLAGS=""
+          if [ "$DEBUG_SOURCES" = "true" ]; then FLAGS="$FLAGS --debugsources"; fi
+          if [ "$DEBUG_POSTERS" = "true" ]; then FLAGS="$FLAGS --debugposters"; fi
+          uv run --locked --no-dev python ./main.py $FLAGS
+
+      - name: Upload database artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: database.json
+          retention-days: ${{ inputs.database_retention_days }}
+          archive: false
+
+      - name: Upload analytics page artifact
+        if: ${{ !cancelled() && inputs.upload_dashboard && hashFiles('dashboard.html') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: dashboard.html
+          retention-days: 14
+          archive: false
+
+      - name: Upload redirect mapping
+        # Handed to publish-pages, which merges it into the authoritative
+        # copy on gh-pages. Absent when nothing was minted, which that job
+        # treats as a no-op.
+        if: ${{ !cancelled() && inputs.upload_redirects && hashFiles('redirects.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: redirects.json
+          retention-days: 14
+          archive: false
+
+      - name: Upload API Log artifact
+        if: '!cancelled()' # runs even if earlier steps failed; skipped only on manual cancel
+        uses: actions/upload-artifact@v7
+        with:
+          path: cutepets.log
+          retention-days: ${{ inputs.log_retention_days }}
+          archive: false
