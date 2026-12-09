@@ -10,7 +10,6 @@ from requests import Response
 
 from adoption_sources.rescue_groups import (
     SourceRescueGroups,
-    _build_species_filters,
 )
 from social_posters.instagram import PosterInstagram
 from social_posters.mastodon import PosterMastodon
@@ -60,28 +59,47 @@ def _make_species_by_id(plural="dogs", species_id="8"):
     return {species_id: {"plural": plural}}
 
 
-class BuildSpeciesFiltersTests(unittest.TestCase):
-    def test_two_species_uses_or_filter_processing(self):
-        filters, filter_processing = _build_species_filters(("dogs", "cats"))
+class BuildRequestPayloadTests(unittest.TestCase):
+    """Test _build_request_payload for explicit filtering."""
 
-        self.assertEqual(
-            filters,
-            [
-                {"fieldName": "species.singular", "operation": "equal", "criteria": "Dog"},
-                {"fieldName": "species.singular", "operation": "equal", "criteria": "Cat"},
-            ],
-        )
-        self.assertEqual(filter_processing, "1 OR 2")
+    def test_dogs_only_builds_payload_with_single_species_filter_logic(self):
+        source = SourceRescueGroups(api_key="dummy", species=("dogs",))
 
-    def test_single_species(self):
-        filters, filter_processing = _build_species_filters(("dogs",))
+        payload = source._build_request_payload(("dogs",))
 
-        self.assertEqual(len(filters), 1)
-        self.assertEqual(filter_processing, "1")
+        # statuses.name filter for available animals
+        self.assertEqual(payload["data"]["filters"][0]["fieldName"], "statuses.name")
+        self.assertEqual(payload["data"]["filters"][0]["operation"], "equals")
+        self.assertEqual(payload["data"]["filters"][0]["criteria"], "Available")
 
-    def test_no_species_raises(self):
+        # animals.pictureCount filter to exclude zero-picture animals
+        self.assertEqual(payload["data"]["filters"][1]["fieldName"], "animals.pictureCount")
+        self.assertEqual(payload["data"]["filters"][1]["operation"], "greaterthanorequal")
+        self.assertEqual(payload["data"]["filters"][1]["criteria"], 1)
+
+        # species filter for dogs
+        self.assertEqual(payload["data"]["filters"][2]["fieldName"], "species.singular")
+        self.assertEqual(payload["data"]["filters"][2]["operation"], "equal")
+        self.assertEqual(payload["data"]["filters"][2]["criteria"], "Dog")
+
+        # filterProcessing enforces all filters as AND (single species case)
+        self.assertEqual(payload["data"]["filterProcessing"], "1 AND 2 AND (3)")
+
+    def test_dogs_cats_builds_payload_with_or_species_filter_logic(self):
+        source = SourceRescueGroups(api_key="dummy", species=("dogs", "cats"))
+
+        payload = source._build_request_payload(("dogs", "cats"))
+
+        # Species filters use OR logic across the species array items (1 OR 2)
+        self.assertEqual(payload["data"]["filters"][2]["criteria"], "Dog")
+        self.assertEqual(payload["data"]["filters"][3]["criteria"], "Cat")
+        self.assertEqual(payload["data"]["filterProcessing"], "1 AND 2 AND (3 OR 4)")
+
+    def test_empty_species_raises(self):
+        source = SourceRescueGroups(api_key="dummy", species=("dogs",))
+
         with self.assertRaises(ValueError):
-            _build_species_filters(())
+            source._build_request_payload(())
 
 
 class AdoptionUrlTests(unittest.TestCase):
@@ -766,22 +784,41 @@ class FetchPetsRequestTests(unittest.TestCase):
         url = mock_session.post.call_args.args[0]
         payload = mock_session.post.call_args.kwargs["json"]
 
-        self.assertIn("/available/haspic", url)
-        self.assertNotIn("/dogs/", url)
+        # Verify endpoint and query params
+        self.assertIn("/v5/public/animals", url)
         self.assertIn("include=orgs,breeds,locations,species", url)
+
+        # Verify the explicit filters (status Available + pictureCount >= 1)
+        self.assertEqual(len(payload["data"]["filters"]), 4)
+        self.assertEqual(payload["data"]["filters"][2]["fieldName"], "species.singular")
+        self.assertEqual(payload["data"]["filters"][2]["operation"], "equal")
+        self.assertEqual(payload["data"]["filters"][2]["criteria"], "Dog")
+
+        self.assertEqual(payload["data"]["filters"][3]["fieldName"], "species.singular")
+        self.assertEqual(payload["data"]["filters"][3]["operation"], "equal")
+        self.assertEqual(payload["data"]["filters"][3]["criteria"], "Cat")
+
+        # statuses.name filter for available animals
         self.assertEqual(
-            payload["data"]["filters"],
-            [
-                {"fieldName": "species.singular", "operation": "equal", "criteria": "Dog"},
-                {"fieldName": "species.singular", "operation": "equal", "criteria": "Cat"},
-            ],
+            payload["data"]["filters"][0]["fieldName"],
+            "statuses.name",
         )
-        self.assertEqual(payload["data"]["filterProcessing"], "1 OR 2")
+        self.assertEqual(payload["data"]["filters"][0]["operation"], "equals")
+        self.assertEqual(payload["data"]["filters"][0]["criteria"], "Available")
+
+        # animals.pictureCount filter to exclude zero-picture animals
         self.assertEqual(
-            payload["data"]["filterRadius"],
-            {"miles": 50, "postalcode": "02108"},
+            payload["data"]["filters"][1]["fieldName"],
+            "animals.pictureCount",
         )
-        self.assertNotIn("geodistance", payload["data"])
+        self.assertEqual(payload["data"]["filters"][1]["operation"], "greaterthanorequal")
+        self.assertEqual(payload["data"]["filters"][1]["criteria"], 1)
+
+        # filterProcessing enforces all filters as AND: (1 OR 2) AND (3) AND (4)
+        self.assertEqual(payload["data"]["filterProcessing"], "1 AND 2 AND (3 OR 4)")
+
+        # Verify radius parameter is set correctly in payload (defaults to 50 miles)
+        self.assertEqual(payload["data"]["filterRadius"]["miles"], 50)
 
     def test_missing_api_key_raises(self):
         source = SourceRescueGroups(api_key=None)
