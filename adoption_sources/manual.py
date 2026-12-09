@@ -65,6 +65,7 @@ class SourceManual(PetSource):
         animal_id = animal.get("id", "")
         # Clean up description (use text version, not HTML)
         description = self._clean_description(attrs.get("descriptionText", "")).strip()
+        image_urls = [attrs["pictureThumbnailUrl"]] if attrs.get("pictureThumbnailUrl") else []
 
         return AdoptablePet(
             name=attrs.get("name", "Unknown"),
@@ -73,7 +74,8 @@ class SourceManual(PetSource):
             location=self.location_label,
             description=description,
             adoption_url=self._adoption_url(attrs.get("slug")),
-            image_urls=[attrs["pictureThumbnailUrl"]] if attrs.get("pictureThumbnailUrl") else [],
+            image_urls=image_urls,
+            picture_count=len(image_urls),
             pet_id=animal_id,
         )
 
