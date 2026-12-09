@@ -1,4 +1,4 @@
-name: Post Pets
+name: Shared
 
 # Reusable workflow shared by dev.yml, staging.yml and prod.yml.
 # Installs the app, restores the previous run's database.json, runs main.py,
