@@ -90,7 +90,7 @@ class SourceRescueGroups(PetSource):
     Requires CUTEPETSBOSTON_RESCUEGROUPS_API_KEY environment variable or api_key constructor arg.
     """
 
-    BASE_URL = "https://api.rescuegroups.org/v5/public/animals"
+    BASE_URL = "https://api.rescuegroups.org/v5/public/animals/search"
 
     def _build_request_payload(self, species: tuple[str, ...]) -> dict:
         """Build the request payload for fetching animals with explicit filters.
@@ -195,7 +195,7 @@ class SourceRescueGroups(PetSource):
         )
 
         session = _session_with_retries()
-        logger.debug("Sending POST request to %s with payload: %s", url, pprint.pformat(payload))
+        logger.info("Sending POST request to %s with payload: %s", url, pprint.pformat(payload))
         response = session.post(url, json=payload, headers=headers, timeout=30)
         response.raise_for_status()
 
@@ -349,7 +349,7 @@ class SourceRescueGroups(PetSource):
         result = fix_and_explain(text)
         repaired = result.text
         if repaired != text:
-            logger.info(
+            logger.debug(
                 "Fixed RescueGroups %s for %s %s: ftfy_result=%r",
                 field,
                 entity_type,
