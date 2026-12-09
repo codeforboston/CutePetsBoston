@@ -23,16 +23,16 @@ class AdoptablePet:
     description: str = ""
     adoption_url: str | None = None
     image_urls: list[str] = field(default_factory=list)
-    picture_count: int = 0
-    videos: list[str] = field(default_factory=list)
-    video_count: int = 0
-    video_urls: list[str] = field(default_factory=list)
-    video_url_count: int = 0
     age_string: str | None = None
     sex: str | None = None
     size_group: str | None = None
     pet_id: str | None = None
     rescue_id: str | None = None  # shelter's own animal id (RescueGroups "rescueId")
+    picture_count: int = 0
+    videos: list[str] = field(default_factory=list)
+    video_count: int = 0
+    video_urls: list[str] = field(default_factory=list)
+    video_url_count: int = 0
 
     def __post_init__(self) -> None:
         self.image_urls = select_image_urls(self.image_urls)
