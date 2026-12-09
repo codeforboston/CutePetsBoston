@@ -116,7 +116,7 @@ class SourceRescueGroups(PetSource):
     Requires CUTEPETSBOSTON_RESCUEGROUPS_API_KEY environment variable or api_key constructor arg.
     """
 
-    BASE_URL = "https://api.rescuegroups.org/v5/public/animals"
+    BASE_URL = "https://api.rescuegroups.org/v5/public/animals/search"
 
     def __init__(
         self,
@@ -155,8 +155,7 @@ class SourceRescueGroups(PetSource):
             )
 
         url = (
-            #            f"{self.BASE_URL}/search/available/haspic"
-            f"{self.BASE_URL}/21898865"
+            f"{self.BASE_URL}/available/haspic"
             f"?include=orgs,breeds,locations,species,pictures,videos,videourls"
             f"&sort=random"
             f"&limit={self.limit}"
@@ -169,16 +168,16 @@ class SourceRescueGroups(PetSource):
         # filterRadius is the documented POST-body key for radius searches.
         # See _build_species_filters for why body-shape changes need a live
         # API check.
-        #        payload = {
-        #            "data": {
-        #                "filters": species_filters,
-        #                "filterProcessing": filter_processing,
-        #                "filterRadius": {
-        #                    "miles": self.radius_miles,
-        #                    "postalcode": self.postal_code,
-        #                },
-        #            }
-        #        }
+        payload = {
+            "data": {
+                "filters": species_filters,
+                "filterProcessing": filter_processing,
+                "filterRadius": {
+                    "miles": self.radius_miles,
+                    "postalcode": self.postal_code,
+                },
+            }
+        }
 
         logger.info(
             f"Fetching {', '.join(self.species)} from RescueGroups "
@@ -186,8 +185,7 @@ class SourceRescueGroups(PetSource):
         )
 
         session = _session_with_retries()
-        #        response = session.post(url, json=payload, headers=headers, timeout=30)
-        response = session.get(url, headers=headers, timeout=30)
+        response = session.post(url, json=payload, headers=headers, timeout=30)
         response.raise_for_status()
 
         body = response.json()
@@ -362,7 +360,7 @@ class SourceRescueGroups(PetSource):
         result = fix_and_explain(text)
         repaired = result.text
         if repaired != text:
-            logger.debug(
+            logger.info(
                 "Fixed RescueGroups %s for %s %s: ftfy_result=%r",
                 field,
                 entity_type,
