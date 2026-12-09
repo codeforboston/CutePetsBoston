@@ -199,13 +199,10 @@ class SourceRescueGroups(PetSource):
         orgs_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "orgs"}
         species_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "species"}
         pictures_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "pictures"}
-        logger.info("Parsed %d total pictures", len(pictures_by_id))
         videos_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "videos"}
-        logger.info("Parsed %d total videos", len(videos_by_id))
         video_urls_by_id = {
             item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "videourls"
         }
-        logger.info("Parsed %d total video_urls", len(video_urls_by_id))
 
         for animal in data:
             pet = self._parse_animal(animal, orgs_by_id, species_by_id, pictures_by_id, videos_by_id, video_urls_by_id)
@@ -293,13 +290,6 @@ class SourceRescueGroups(PetSource):
             videos = self._get_video_urls(animal, videos_by_id or {}, "videos")
             video_url_count = len(video_urls)
             video_count = len(videos)
-            logger.info(
-                "Animal %s: %d images, %d videos, %d video URLs",
-                animal_id,
-                picture_count,
-                video_count,
-                video_url_count,
-            )
 
             # Location of the adoption org
             location = self._repair_mojibake(
@@ -439,5 +429,4 @@ class SourceRescueGroups(PetSource):
             url = attributes.get("url")
             if url:
                 video_urls.append(url)
-                logger.info("Found %s for animal %s: %s", relationships_type, animal.get("id"), url)
         return select_video_urls(video_urls)
