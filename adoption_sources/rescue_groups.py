@@ -18,7 +18,7 @@ from pydantic import BaseModel, ValidationError
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from abstractions import AdoptablePet, PetSource, select_image_urls
+from abstractions import AdoptablePet, PetSource, select_image_urls, select_video_urls
 from adoption_sources.pet_links import reconstruct_adoption_url
 from config import CITY_NAME, CITY_STATE, PET_SPECIES, POSTAL_CODE, RESCUEGROUPS_LIMIT
 
@@ -181,7 +181,7 @@ class SourceRescueGroups(PetSource):
                 "RescueGroups API key not configured. Set CUTEPETSBOSTON_RESCUEGROUPS_API_KEY environment variable."
             )
 
-        url = f"{self.BASE_URL}?include=orgs,breeds,locations,species,pictures&sort=random&limit={self.limit}"
+        url = f"{self.BASE_URL}?include=orgs,breeds,locations,species,pictures,videos,videourls&sort=random&limit={self.limit}"
         headers = {
             "Content-Type": "application/vnd.api+json",
             "Authorization": self._api_key,
@@ -201,25 +201,22 @@ class SourceRescueGroups(PetSource):
 
         body = response.json()
         data = body.get("data", [])
+        included = body.get("included", [])
         logger.info(f"Received {len(data)} pets from RescueGroups")
 
         data_log = pprint.pformat(data)
         logger.debug("API Response: \n%s", data_log)
 
-        orgs_by_id = {
-            item["id"]: item.get("attributes", {}) for item in body.get("included", []) if item.get("type") == "orgs"
-        }
-        species_by_id = {
-            item["id"]: item.get("attributes", {}) for item in body.get("included", []) if item.get("type") == "species"
-        }
-        pictures_by_id = {
-            item["id"]: item.get("attributes", {})
-            for item in body.get("included", [])
-            if item.get("type") == "pictures"
+        orgs_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "orgs"}
+        species_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "species"}
+        pictures_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "pictures"}
+        videos_by_id = {item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "videos"}
+        video_urls_by_id = {
+            item["id"]: item.get("attributes", {}) for item in included if item.get("type") == "videourls"
         }
 
         for animal in data:
-            pet = self._parse_animal(animal, orgs_by_id, species_by_id, pictures_by_id)
+            pet = self._parse_animal(animal, orgs_by_id, species_by_id, pictures_by_id, videos_by_id, video_urls_by_id)
             if not pet:
                 continue
             if self._is_placeholder_name(pet.name):
@@ -233,6 +230,8 @@ class SourceRescueGroups(PetSource):
         orgs_by_id: dict,
         species_by_id: dict,
         pictures_by_id: dict | None = None,
+        videos_by_id: dict | None = None,
+        video_urls_by_id: dict | None = None,
     ) -> AdoptablePet | None:
         """Parse a single animal record from the API response."""
         try:
@@ -289,11 +288,19 @@ class SourceRescueGroups(PetSource):
             # specific pet; otherwise keep the org landing page from above.
             adoption_url = reconstruct_adoption_url(url_candidates, animal_id, rescue_id) or adoption_url
 
-            # Get best available image
+            # Get best available images
             image_urls = self._get_image_urls(animal, pictures_by_id or {})
             if not image_urls:
                 thumbnail = self._get_image_url(attrs)
                 image_urls = select_image_urls([thumbnail] if thumbnail else [])
+
+            picture_count = len(image_urls)
+
+            # Get best available videos
+            video_urls = self._get_video_urls(animal, video_urls_by_id or {}, "videourls")
+            videos = self._get_video_urls(animal, videos_by_id or {}, "videos")
+            video_url_count = len(video_urls)
+            video_count = len(videos)
 
             # Location of the adoption org
             location = self._repair_mojibake(
@@ -311,6 +318,11 @@ class SourceRescueGroups(PetSource):
                 description=description,
                 adoption_url=adoption_url,
                 image_urls=image_urls,
+                picture_count=picture_count,
+                videos=videos,
+                video_count=video_count,
+                video_urls=video_urls,
+                video_url_count=video_url_count,
                 age_string=attrs.get("ageString"),
                 sex=attrs.get("sex"),
                 size_group=attrs.get("sizeGroup"),
@@ -417,3 +429,24 @@ class SourceRescueGroups(PetSource):
                 logger.debug("Invalid picture for animal %s: %s", animal.get("id"), exc)
         pictures.sort(key=lambda picture: picture.order if picture.order is not None else float("inf"))
         return select_image_urls([picture.large_url for picture in pictures])
+
+    def _get_video_urls(self, animal: dict, videos_by_id: dict, relationships_type: str) -> list[str]:
+        relationships = animal.get("relationships", {}).get(relationships_type, {}).get("data", [])
+        video_urls = []
+        for item in relationships:
+            attributes = videos_by_id.get(item.get("id"))
+            if attributes is None:
+                continue
+            url = attributes.get("url")
+            if url:
+                # Convert YouTube short URL "https://www.youtube.com/v/VIDEO_ID" to
+                # the standard "https://www.youtube.com/watch?v=VIDEO_ID".
+                if re.match(r"^https://www\.youtube\.com/v/\S+$", url):
+                    match = re.search(r"^https://www\.youtube\.com/v/(\S+)", url)
+                    if match:
+                        video_urls.append(f"https://www.youtube.com/watch?v={match.group(1)}")
+                    else:
+                        video_urls.append(url)
+                else:
+                    video_urls.append(url)
+        return select_video_urls(video_urls)

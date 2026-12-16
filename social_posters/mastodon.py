@@ -278,10 +278,11 @@ class PosterMastodon(SocialPoster):
             city = pet.location.split(",")[0].capitalize()
         logger.info("Mastodon derived city tag: %s", city)
 
-        photos = pet.image_urls
         post = Post(
             text=text,
-            image_urls=photos,
+            image_urls=pet.image_urls,
+            videos=pet.videos,
+            video_urls=pet.video_urls,
             link=pet.adoption_url,
             alt_text=(f"Photo of {pet.name}, a {pet.breed} {pet.species} available for adoption"),
             tags=[

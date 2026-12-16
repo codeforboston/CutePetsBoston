@@ -28,6 +28,8 @@ class PosterDebug(SocialPoster):
             f"Debug post\n"
             f"Text:\n{post.text}\n"
             f"Images: {post.selected_image_urls}\n"
+            f"Videos: {post.selected_videos}\n"
+            f"Video URLs: {post.selected_video_urls}\n"
             f"Link: {post.link}\n"
             f"Alt: {post.alt_text}\n"
             f"Tags: {post.tags}\n"

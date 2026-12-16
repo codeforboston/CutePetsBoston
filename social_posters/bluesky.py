@@ -185,10 +185,11 @@ class PosterBluesky(SocialPoster):
         if pet.species.lower() == "cat":
             tags.extend(self._cat_breed_tags(pet.breed))
 
-        photos = pet.image_urls
         return Post(
             text=text,
-            image_urls=photos,
+            image_urls=pet.image_urls,
+            videos=pet.videos,
+            video_urls=pet.video_urls,
             link=pet.adoption_url,
             alt_text=f"Photo of {name}, a {pet.breed} available for adoption",
             tags=tags,
