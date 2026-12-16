@@ -439,5 +439,14 @@ class SourceRescueGroups(PetSource):
                 continue
             url = attributes.get("url")
             if url:
-                video_urls.append(url)
+                # Convert YouTube short URL "https://www.youtube.com/v/VIDEO_ID" to
+                # the standard "https://www.youtube.com/watch?v=VIDEO_ID".
+                if re.match(r"^https://www\.youtube\.com/v/\S+$", url):
+                    match = re.search(r"^https://www\.youtube\.com/v/(\S+)", url)
+                    if match:
+                        video_urls.append(f"https://www.youtube.com/watch?v={match.group(1)}")
+                    else:
+                        video_urls.append(url)
+                else:
+                    video_urls.append(url)
         return select_video_urls(video_urls)

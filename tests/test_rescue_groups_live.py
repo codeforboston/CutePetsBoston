@@ -10,6 +10,7 @@ Run locally with:
 """
 
 import os
+import unittest
 
 import pytest
 
@@ -43,3 +44,22 @@ def test_live_multi_species_search_returns_usable_pets():
     # these for every record the run would fail even with a 200 response.
     postable = [pet for pet in pets if pet.image_urls and pet.adoption_url]
     assert postable, "no pet had both an image and an adoption URL"
+
+
+class VideoURLConversionLiveTests(unittest.TestCase):
+    @requires_api_key
+    def test_live_youtube_v_link_converted(self):
+        source = SourceRescueGroups()
+        pets = list(source.fetch_pets())
+        # At least one pet should have a converted youtube watch link.
+        postable = [pet for pet in pets if pet.image_urls and pet.adoption_url]
+        self.assertTrue(postable, "live search returned no pets — request shape likely rejected")
+
+        # Check that any pet has a converted YouTube watch?v= URL in their video_urls
+        all_video_urls = [url for pet in pets for url in pet.video_urls]
+        has_watch_url = any("https://www.youtube.com/watch?v=" in url for url in all_video_urls)
+        self.assertTrue(has_watch_url, "No converted YouTube watch?v= URLs found in live data")
+
+
+if __name__ == "__main__":
+    unittest.main()

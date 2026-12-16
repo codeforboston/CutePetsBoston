@@ -851,5 +851,51 @@ class RealCaptureParsingTests(unittest.TestCase):
             self.assertIn("width=800", pet.image_urls[0])
 
 
+class VideoURLConversionTests(unittest.TestCase):
+    """Test _get_video_urls URL normalization for YouTube short links."""
+
+    def setUp(self):
+        self.source = SourceRescueGroups(api_key="dummy")
+
+    def test_converts_youtube_v_link_to_watch_v(self):
+        animal = {
+            "type": "animals",
+            "id": "12345",
+            "attributes": {},
+            "relationships": {
+                "videourls": {"data": [{"id": "21310669"}]},
+            },
+        }
+        videos_by_id = {"21310669": {"url": "https://www.youtube.com/v/wEHLiloByPo"}}
+        urls = self.source._get_video_urls(animal, videos_by_id, "videourls")
+        self.assertEqual(urls, ["https://www.youtube.com/watch?v=wEHLiloByPo"])
+
+    def test_non_youtube_url_is_unchanged(self):
+        animal = {
+            "type": "animals",
+            "id": "12345",
+            "attributes": {},
+            "relationships": {
+                "videourls": {"data": [{"id": "v1"}]},
+            },
+        }
+        videos_by_id = {"v1": {"url": "https://example.com/video.mp4"}}
+        urls = self.source._get_video_urls(animal, videos_by_id, "videourls")
+        self.assertEqual(urls, ["https://example.com/video.mp4"])
+
+    def test_missing_url_attribute_yields_no_url(self):
+        animal = {
+            "type": "animals",
+            "id": "12345",
+            "attributes": {},
+            "relationships": {
+                "videourls": {"data": [{"id": "v1"}]},
+            },
+        }
+        videos_by_id = {"v1": {"url": None}}
+        urls = self.source._get_video_urls(animal, videos_by_id, "videourls")
+        self.assertEqual(urls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
