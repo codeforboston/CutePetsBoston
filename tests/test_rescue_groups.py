@@ -289,7 +289,7 @@ class DescriptionMojibakeRepairTests(unittest.TestCase):
         description = "Adoption hours: 1:00PM â\x80\x93 6:00PM"
         animal = _make_animal(descriptionText=description)
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO") as captured:
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG") as captured:
             pet = self.source._parse_animal(
                 animal,
                 {"org1": _make_org(url="https://example.com/adopt")},
@@ -311,7 +311,7 @@ class DescriptionMojibakeRepairTests(unittest.TestCase):
     def test_repairs_text_that_requires_reconstructing_a_missing_byte(self):
         description = "voilÃ le travail"
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             repaired = self.source._clean_description(description, animal_id="multi-step")
 
         self.assertEqual(repaired, "voilà le travail")
@@ -319,7 +319,7 @@ class DescriptionMojibakeRepairTests(unittest.TestCase):
     def test_repairs_mixed_encoding_within_one_paragraph(self):
         description = "Clean José 🐶. " + _mojibake("Adoption hours: 1:00PM – 6:00PM. Doña answers.")
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             cleaned = self.source._clean_description(description)
 
         self.assertEqual(
@@ -340,7 +340,7 @@ class DescriptionMojibakeRepairTests(unittest.TestCase):
         )
         mock_fix.return_value = result
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO") as captured:
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG") as captured:
             repaired = self.source._repair_mojibake(original, "description", "test-animal")
 
         self.assertEqual(repaired, "guessed output")
@@ -350,7 +350,7 @@ class DescriptionMojibakeRepairTests(unittest.TestCase):
         self.assertIn(repr(result), captured.output[0])
 
     def test_applies_ftfy_general_text_fixes(self):
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             repaired = self.source._repair_mojibake("Ｆido’s ﬁne\x00", "name", "12345")
 
         self.assertEqual(repaired, "Fido's fine")
@@ -480,7 +480,7 @@ class DennisMojibakeMastodonRegressionTests(unittest.TestCase):
         self.assertIn("1:00PM â\x80\x93 6:00PM", raw_description)
 
         source = SourceRescueGroups(api_key="dummy")
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO") as captured_logs:
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG") as captured_logs:
             pet = source._parse_animal(raw_animal, orgs_by_id, species_by_id)
 
         self.assertIsNotNone(pet)
@@ -594,7 +594,7 @@ class DescriptionTextFixingTests(unittest.TestCase):
                 self.assertEqual(self.source._clean_description(description), expected)
 
     def test_fully_fixes_the_realistic_description_and_logs_changes(self):
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             cleaned = self.source._clean_description(LEGIT_DESCRIPTION)
 
         self.assertEqual(cleaned, EXPECTED_FULLY_FIXED_DESCRIPTION)
@@ -602,7 +602,7 @@ class DescriptionTextFixingTests(unittest.TestCase):
     def test_aggressively_repairs_ambiguous_capital_a_tilde(self):
         description = "Letters like Ã and Ê are rare."
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             cleaned = self.source._clean_description(description)
 
         self.assertEqual(cleaned, "Letters like à and Ê are rare.")
@@ -610,7 +610,7 @@ class DescriptionTextFixingTests(unittest.TestCase):
     def test_aggressively_repairs_ambiguous_capital_a_circumflex_and_space(self):
         description = "Â is a letter in Romanian and Vietnamese."
 
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO"):
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG"):
             cleaned = self.source._clean_description(description)
 
         self.assertEqual(cleaned, " is a letter in Romanian and Vietnamese.")
@@ -685,7 +685,7 @@ class PetFieldMojibakeRepairTests(unittest.TestCase):
         self._assert_all_fields_repaired(pets[0])
 
     def test_logs_each_repaired_field_by_name(self):
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO") as captured:
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG") as captured:
             pet = self.source._parse_animal(
                 self._animal(corrupt=True),
                 self._orgs(corrupt=True),
@@ -707,7 +707,7 @@ class PetFieldMojibakeRepairTests(unittest.TestCase):
             self.assertIn(repr(result), record.getMessage())
 
     def test_applies_general_fixes_to_clean_fields(self):
-        with self.assertLogs("adoption_sources.rescue_groups", level="INFO") as captured:
+        with self.assertLogs("adoption_sources.rescue_groups", level="DEBUG") as captured:
             pet = self.source._parse_animal(
                 self._animal(corrupt=False),
                 self._orgs(corrupt=False),
